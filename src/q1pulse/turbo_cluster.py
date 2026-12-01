@@ -20,6 +20,11 @@ except ImportError:
 
 from qblox_instruments.ieee488_2 import Ieee488_2, IpTransport
 from qblox_instruments.pnp import resolve
+try:
+    # introduced in v1.4.2
+    from qblox_instruments.pnp import PortsInfo
+except ImportError:
+    pass
 from q1pulse.util.qblox_version import check_qblox_instrument_version, qblox_version, Version
 
 from qblox_instruments import (
@@ -62,13 +67,45 @@ class TurboCluster(Cluster):
             self,
             name: str,
             identifier: str | None = None,
-            port: int | None = None,
-            debug: int | None = None,
             **kwargs,  # forwards optional arguments independent of version.
     ):
+        """
+        Note:
+            Optional (positional) arguments port, ports and debug are handled via kwargs.
+            There has been changes in the API. This is the easy way to handle it.
+        """
         check_qblox_instrument_version()
         self._identifier = identifier
-        addr_info = resolve(identifier)
+        debug = kwargs.get("debug")
+        port = kwargs.get("port")
+        ports = kwargs.get("ports")
+        for key in ["port", "debug", "ports"]:
+            if key in kwargs:
+                kwargs.pop(key)
+
+        if port is not None and ports is not None:
+            raise ValueError("received conflicting arguments: 'port' and 'ports'")
+
+        if qblox_version >= Version("1.4.2"):
+            if ports is None:
+                ports = port
+            match ports:
+                case PortsInfo():
+                    ports_info = ports
+                case int():
+                    ports_info = PortsInfo(scpi=ports)
+                case None:
+                    ports_info = PortsInfo()
+                case _:
+                    raise TypeError(
+                        f"Expected 'ports' to be int, PortsInfo, or None, "
+                        f"got {type(ports).__name__} ({ports!r})"
+                    )
+            ports_info = PortsInfo()
+            addr_info = resolve(identifier, ports_info)
+        else:
+            addr_info = resolve(identifier)
+
         if addr_info.protocol != "ip":
             raise RuntimeError(
                 f"Instrument cannot be reached due to invalid IP configuration. "
@@ -84,7 +121,10 @@ class TurboCluster(Cluster):
                 transport = IpTransport(ip_config.address, ip_config.scpi_port, timeout=5.0)
                 self._connections[slot] = Ieee488_2(transport)
 
-        super().__init__(name, identifier, port, debug=debug, **kwargs)
+        if qblox_version >= Version("1.4.2"):
+            super().__init__(name, identifier, ports, debug=debug, **kwargs)
+        else:
+            super().__init__(name, identifier, port, debug=debug, **kwargs)
 
         if qblox_version >= Version("1.3.0"):
             scpi = self._scpi
