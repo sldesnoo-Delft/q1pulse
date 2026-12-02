@@ -1,6 +1,10 @@
 # Changelog
 All notable changes to Q1Pulse will be documented in this file.
 
+# \[1.4.1] - 2026-12-02
+
+- Update to qblox-instruments v1.4.2
+
 # \[1.4.0] - 2026-11-09
 
 - Corrected behavior for qcodes vs q1asm settings. Qcodes parameters are independent of q1asm settings.
