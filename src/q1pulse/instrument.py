@@ -153,7 +153,7 @@ class Q1Instrument:
                 "paths": builder.enabled_paths,
                 "sequence": filename,
                 "duration": builder.end_time if q1asm is not None else None,
-                }
+            }
             for trigger_counter in builder.trigger_counters:
                 address = trigger_counter.trigger.address
                 builder_config[f"trigger{address}_count_threshold"] = trigger_counter.threshold
@@ -231,7 +231,7 @@ class Q1Instrument:
                     var_name: variable
                     for var_name, variable in (all_variables["program"] | all_variables[seq_name]).items()
                     if variable.init_scope == 'load' and variable.initial_value is not None
-                    }
+                }
                 if seq_name in mapping:
                     seq_registers = mapping[seq_name]
                     registers = {}
@@ -306,7 +306,7 @@ class Q1Instrument:
                     seq_registers[var_name]
                     for var_name in variables
                     if var_name in seq_registers
-                    ]
+                ]
                 res[seq_name] = {}
                 if not registers:
                     continue
@@ -413,7 +413,7 @@ class Q1Instrument:
                     readout.ttl_acq_input_select,
                     readout.ttl_acq_threshold,
                     readout.ttl_acq_auto_bin_incr_en
-                    )
+                )
 
             if Q1Instrument.verbose:
                 duration = time.perf_counter() - t_start_seq
@@ -462,7 +462,7 @@ class Q1Instrument:
 
                 # Error check implicitly waits for the module to process all previous commands.
                 # Exclude CMM (slot=0)
-                self.check_system_errors(exclude=[0])
+                self.check_system_errors(exclude=[0]) # @@@ Might not be needed. Start is per module after all cmds.
 
                 for module in self.modules.values():
                     module.start_sequencers()
@@ -526,8 +526,8 @@ class Q1Instrument:
             if status.input_overloaded:
                 if Q1Instrument._exception_on_overload:
                     raise Q1InputOverloaded(
-                            f"INPUT OVERLOAD on {seq.label}."
-                            "\nException can be suppressed with q1pulse.set_exception_on_overload(False)")
+                        f"INPUT OVERLOAD on {seq.label}."
+                        "\nException can be suppressed with q1pulse.set_exception_on_overload(False)")
                 else:
                     print(f"WARNING: input overload on {seq.label}")
 
@@ -558,7 +558,7 @@ class Q1Instrument:
             prefix: str = "dump",
             reason: str | None = None,
             exc: Exception | None = None,
-            ) -> None:
+    ) -> None:
         now = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
 
         if isinstance(exc, KeyboardInterrupt):
@@ -568,7 +568,7 @@ class Q1Instrument:
             os.path.expanduser("~"),
             ".q1",
             f"{prefix}_{now}",
-            )
+        )
 
         os.makedirs(path, exist_ok=True)
         print(f"Writing Cluster program dump to {path}.")
@@ -636,7 +636,7 @@ class Q1Instrument:
             # if not TurboCluster use normal. sequential method.
             for idx, (module, seq) in enumerate(active_sequencers):
                 instrument = module.root_instrument
-                if not isinstance(instrument, TurboCluster):
+                if not (isinstance(instrument, TurboCluster) or qblox_version >= Version("1.3.0")):
                     statuses[idx] = self._get_sequencer_status(module, seq.seq_nr, timeout_minutes)
                 else:
                     module_sequencers = turbo_sequencers.setdefault(instrument, defaultdict(list))
@@ -645,28 +645,48 @@ class Q1Instrument:
 
             while any(status is None or status.state in not_ready for status in statuses):
                 for instrument, mod_seqs in turbo_sequencers.items():
-                    # collect sequencers that are not yet ready
-                    sequencers = {}
-                    for module, seqs in mod_seqs.items():
-                        seq_nums = []
-                        slot = module.slot_idx
-                        for seq_num in seqs:
-                            status = statuses[index[(instrument, slot, seq_num)]]
-                            if status is None or status.state in not_ready:
-                                seq_nums.append(seq_num)
-                        sequencers[slot] = seq_nums
+                    if isinstance(instrument, TurboCluster):
+                        # collect sequencers that are not yet ready
+                        sequencers = {}
+                        for module, seqs in mod_seqs.items():
+                            seq_nums = []
+                            slot = module.slot_idx
+                            for seq_num in seqs:
+                                status = statuses[index[(instrument, slot, seq_num)]]
+                                if status is None or status.state in not_ready:
+                                    seq_nums.append(seq_num)
+                            sequencers[slot] = seq_nums
 
-                    try:
-                        res = None
-                        with DelayedKeyboardInterrupt("check status"):
-                            res = instrument.get_sequencer_status_multiple(sequencers)
-                    except KeyboardInterrupt:
-                        logger.info(f"Interrupted during get_sequencer_status_multiple. Statusses: {res}")
-                        raise
+                        try:
+                            res = None
+                            with DelayedKeyboardInterrupt("check status"):
+                                res = instrument.get_sequencer_status_multiple(sequencers)
+                        except KeyboardInterrupt:
+                            logger.info(f"Interrupted during get_sequencer_status_multiple. Statusses: {res}")
+                            raise
+                        for slot, seq_num, status in res:
+                            status = translate_seq_status(status)
+                            statuses[index[(instrument, slot, seq_num)]] = status
+                    else:
+                        sequencers = []
+                        for module, seqs in mod_seqs.items():
+                            slot = module.slot_idx
+                            for seq_num in seqs:
+                                status = statuses[index[(instrument, slot, seq_num)]]
+                                if status is None or status.state in not_ready:
+                                    sequencers.append((slot, seq_num))
 
-                    for slot, seq_num, status in res:
-                        status = translate_seq_status(status)
-                        statuses[index[(instrument, slot, seq_num)]] = status
+                        try:
+                            res = None
+                            with DelayedKeyboardInterrupt("check status"):
+                                res = instrument.wait_for_sequencers(sequencers, timeout=timeout_minutes)
+                        except KeyboardInterrupt:
+                            logger.info(f"Interrupted during get_sequencer_status_multiple. Statusses: {res}")
+                            raise
+                        for (slot, seq_num), status in zip(sequencers, res):
+                            status = translate_seq_status(status)
+                            statuses[index[(instrument, slot, seq_num)]] = status
+
                 if time.perf_counter() > expiration_time:
                     break
                 # if any(status.state in not_ready for status in statuses):
@@ -679,8 +699,16 @@ class Q1Instrument:
         errors = []
 
         for instrument in self.root_instruments:
-            if Q1Instrument.concurrent_communication and isinstance(instrument, TurboCluster):
-                errors += instrument.get_system_errors(exclude)
+            if (
+                Q1Instrument.concurrent_communication
+                and (isinstance(instrument, TurboCluster) or qblox_version >= Version("1.3.0"))
+            ):
+                if isinstance(instrument, TurboCluster):
+                    errors += instrument.get_system_errors(exclude)
+                else:
+                    # @@@ Unfortunately this misses the errors on the modules!!!
+                    while instrument.get_num_system_error() != 0:
+                        errors.append(instrument.get_system_error())
             else:
                 while instrument.get_num_system_error() != 0:
                     errors.append(instrument.get_system_error())
@@ -753,8 +781,8 @@ class Q1Instrument:
             in0_gain = module.pulsar.in0_gain.cache()
             in1_gain = module.pulsar.in1_gain.cache()
             in_range = tuple(
-                    1.0 * 10**(-dB/20)
-                    for dB in [in0_gain, in1_gain])
+                1.0 * 10**(-dB/20)
+                for dB in [in0_gain, in1_gain])
         return in_range
 
 
