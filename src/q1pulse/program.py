@@ -88,14 +88,16 @@ class Program:
                     g.assemble(listing=listing, json_output=json, filename=filename)
             else:
                 g.assemble()
-            max_instructions = 16384  # Maximum for QRM is lower, but module type information is missing...
-            if g.n_q1asm_instructions > max_instructions:
-                raise Q1MemoryError("Program too big for instruction memory: "
-                                    f"{g.n_q1asm_instructions} > {max_instructions}.")
             self._q1asm[name] = g.q1asm
             self._q1registers[name] = g.registers
             for event_id in builder.subscribed_event_ids:
                 self._feedback_routing[event_id].append(name)
+
+            # Note: check after storing
+            max_instructions = 16384  # Maximum for QRM is lower, but module type information is missing...
+            if g.n_q1asm_instructions > max_instructions:
+                raise Q1MemoryError("Program too big for instruction memory: "
+                                    f"{g.n_q1asm_instructions} > {max_instructions}.")
 
             duplicate_variables = set(self.R.variables.keys()) & set(builder.Rs.variables.keys())
             if duplicate_variables:

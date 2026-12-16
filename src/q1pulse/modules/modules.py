@@ -463,8 +463,10 @@ class QrmModule(QbloxModule):
                 break
         return completed
 
-    def get_acquisitions(self, seq_nr: int, acq_name: str):
-        if qblox_version >= Version("0.18"):
+    def get_acquisitions(self, seq_nr: int, acq_name: str, acq_encoding=None):
+        if qblox_version >= Version("1.3.0"):
+            return self.pulsar.get_acquisitions(seq_nr, as_numpy=True, acq_encoding=acq_encoding)[acq_name]
+        elif qblox_version >= Version("0.18"):
             return self.pulsar.get_acquisitions(seq_nr, as_numpy=True)[acq_name]
         else:
             return self.pulsar.get_acquisitions(seq_nr)[acq_name]

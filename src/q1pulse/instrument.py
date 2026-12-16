@@ -18,6 +18,10 @@ from q1pulse.util.delayedkeyboardinterrupt import DelayedKeyboardInterrupt
 from q1pulse.util.qblox_version import check_qblox_instrument_version, qblox_version, Version
 from q1pulse.util.reduce_snapshot import reduce_snapshot
 
+if qblox_version >= Version("1.3.0"):
+    from qblox_instruments.types import AcquisitionEncodingConfig
+
+
 logger = logging.getLogger(__name__)
 
 
@@ -35,6 +39,7 @@ class Q1Instrument:
     ignore_acq_binning_done = False
     retry_after_forced_stop = True
     cache_routing = True
+    use_partial_acquisition = True
 
     # Postpone error checking till the end to save communication overhead.
     # System errors are only reported for SCPI errors. It's higly unlikely to
@@ -730,7 +735,11 @@ class Q1Instrument:
             logger.debug(f"Checked errors in {duration*1000.0:3.1f} ms")
 
     def get_acquisition_bins(self, sequencer_name, acq_name):
-        acq_data = self._get_acquisitions(sequencer_name, acq_name)
+        if qblox_version >= Version("1.3.0") and Q1Instrument.use_partial_acquisition:
+            acq_encoding = AcquisitionEncodingConfig.iq_normalized_only()
+            acq_data = self._get_acquisitions(sequencer_name, acq_name, acq_encoding)
+        else:
+            acq_data = self._get_acquisitions(sequencer_name, acq_name)
         if acq_data is None:
             return None
         return acq_data["acquisition"]["bins"]
@@ -741,7 +750,7 @@ class Q1Instrument:
             return None
         return acq_data["acquisition"]["scope"]
 
-    def _get_acquisitions(self, sequencer_name, acq_name, store_scope=False):
+    def _get_acquisitions(self, sequencer_name, acq_name, store_scope=False, acq_encoding=None):
         seq = self.readouts[sequencer_name]
         q1asm = self._loaded_q1asm[sequencer_name]
         if q1asm is None or len(q1asm["acquisitions"]) == 0:
@@ -761,7 +770,10 @@ class Q1Instrument:
         if store_scope:
             module.store_scope_data(seq.seq_nr, acq_name)
         with DelayedKeyboardInterrupt("get_acquisitions"):
-            return module.get_acquisitions(seq.seq_nr, acq_name)
+            if qblox_version >= Version("1.3.0"):
+                return module.get_acquisitions(seq.seq_nr, acq_name, acq_encoding)
+            else:
+                return module.get_acquisitions(seq.seq_nr, acq_name)
 
     def get_input_ranges(self, sequencer_name):
         """ Returns input range for both channels of sequencer.
