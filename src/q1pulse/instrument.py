@@ -39,7 +39,9 @@ class Q1Instrument:
     ignore_acq_binning_done = False
     retry_after_forced_stop = True
     cache_routing = True
-    use_partial_acquisition = True
+
+    # Unfortunately the partial acquisition is slower than classical acquisition.
+    use_partial_acquisition = False
 
     # Postpone error checking till the end to save communication overhead.
     # System errors are only reported for SCPI errors. It's higly unlikely to
