@@ -1,6 +1,14 @@
 # Changelog
 All notable changes to Q1Pulse will be documented in this file.
 
+# \[1.4.2] - 2026-12-17
+
+- Split TurboCluster in TurboClusterLegacy (qblox-instruments < v1.3, turbo_cluster_legacy.py) and
+  TurboClusterV13 (qblox-instruments v1.3+, turbo_cluster_v13.py).
+  `TurboCluster` in turbo_cluster.py refers to the implementation for the installed version.
+- Use bulk API of Cluster (if not TurboCluster). Only uses `wait_for_sequencers`.
+  qblox_instruments.Cluster is now 'only' 20 to 30 % slower than TurboCluster.
+
 # \[1.4.1] - 2026-12-02
 
 - Update to qblox-instruments v1.4.2
